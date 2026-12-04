@@ -194,223 +194,229 @@ class _DetalleVehiculoVista extends StatelessWidget {
                 .toList(),
           );
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(
-              20,
-              10,
-              20,
-              35,
-            ),
-            children: [
-              // --------------------------------------------------
-              // HERO VEHÍCULO
-              // --------------------------------------------------
-
-              Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: AppColors.superficie,
-                  borderRadius: BorderRadius.circular(AppRadios.tarjeta),
-                  boxShadow: AppSombras.tarjeta,
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      height: 220,
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        color: AppColors.superficie,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(22),
+          // SafeArea abajo: en Android la app se dibuja detrás de la barra de
+          // navegación del sistema, y sin esto el último botón ("Eliminar
+          // vehículo") quedaba tapado por ella.
+          return SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                20,
+                10,
+                20,
+                35,
+              ),
+              children: [
+                // --------------------------------------------------
+                // HERO VEHÍCULO
+                // --------------------------------------------------
+  
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: AppColors.superficie,
+                    borderRadius: BorderRadius.circular(AppRadios.tarjeta),
+                    boxShadow: AppSombras.tarjeta,
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        height: 220,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: AppColors.superficie,
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(22),
+                          ),
+                        ),
+                        child: FotoVehiculo(
+                          fotoPath: vehiculo.fotoPath,
+                          assetPredeterminado: _imagenVehiculo(),
+                          paddingPredeterminado:
+                              const EdgeInsets.all(20),
                         ),
                       ),
-                      child: FotoVehiculo(
-                        fotoPath: vehiculo.fotoPath,
-                        assetPredeterminado: _imagenVehiculo(),
-                        paddingPredeterminado:
-                            const EdgeInsets.all(20),
-                      ),
-                    ),
-
-                    Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  nombrePrincipal,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: AppColors.texto,
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800,
+  
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    nombrePrincipal,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: AppColors.texto,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              IconButton(
-                                tooltip: 'Información del vehículo',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () => _mostrarInformacion(context),
-                                icon: Icon(
-                                  Icons.info_outline,
-                                  color: AppColors.textoSecundario,
-                                  size: 24,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          if (marcaModelo.isNotEmpty &&
-                              marcaModelo != nombrePrincipal) ...[
-                            const SizedBox(height: 5),
-                            Text(
-                              marcaModelo,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: AppColors.textoSecundario,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ],
-
-                          const SizedBox(height: 14),
-
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _colorEstado(estado)
-                                  .withOpacity(0.10),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadios.control),
-                              border: Border.all(
-                                color: _colorEstado(estado)
-                                    .withOpacity(0.45),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  _iconoEstado(estado),
-                                  color:
-                                      _colorEstado(estado),
-                                  size: 19,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  estado,
-                                  style: TextStyle(
-                                    color:
-                                        _colorEstado(estado),
-                                    fontWeight:
-                                        FontWeight.w700,
-                                    fontSize: 14,
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  tooltip: 'Información del vehículo',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => _mostrarInformacion(context),
+                                  icon: Icon(
+                                    Icons.info_outline,
+                                    color: AppColors.textoSecundario,
+                                    size: 24,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-
-                        ],
+  
+                            if (marcaModelo.isNotEmpty &&
+                                marcaModelo != nombrePrincipal) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                marcaModelo,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.textoSecundario,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ],
+  
+                            const SizedBox(height: 14),
+  
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _colorEstado(estado)
+                                    .withOpacity(0.10),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadios.control),
+                                border: Border.all(
+                                  color: _colorEstado(estado)
+                                      .withOpacity(0.45),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    _iconoEstado(estado),
+                                    color:
+                                        _colorEstado(estado),
+                                    size: 19,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    estado,
+                                    style: TextStyle(
+                                      color:
+                                          _colorEstado(estado),
+                                      fontWeight:
+                                          FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+  
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+  
+                const SizedBox(height: 28),
+  
+                // --------------------------------------------------
+                // DOCUMENTOS
+                // --------------------------------------------------
+  
+                Text(
+                  'Documentos',
+                  style: TextStyle(
+                    color: AppColors.texto,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+  
+                const SizedBox(height: 14),
+  
+                // Mismas tarjetas que la pantalla Documentos: nombre, estado,
+                // vencimiento y "Actualizar". Al tocar una se abre su detalle.
+                DocumentosVehiculoSeccion(
+                  vehiculoId: vehiculo.id,
+                  patenteVehiculo: vehiculo.patente,
+                  documentos: documentos,
+                  mostrarTitulo: false,
+                  mostrarVehiculo: false,
+                  mostrarBotonAgregar: true,
+                ),
+  
+                const SizedBox(height: 28),
+  
+                // --------------------------------------------------
+                // EDITAR VEHÍCULO
+                // --------------------------------------------------
+  
+                SizedBox(
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            RegistrarEditarVehiculoScreen(vehiculo: vehiculo),
                       ),
                     ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // --------------------------------------------------
-              // DOCUMENTOS
-              // --------------------------------------------------
-
-              Text(
-                'Documentos',
-                style: TextStyle(
-                  color: AppColors.texto,
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-
-              const SizedBox(height: 14),
-
-              // Mismas tarjetas que la pantalla Documentos: nombre, estado,
-              // vencimiento y "Actualizar". Al tocar una se abre su detalle.
-              DocumentosVehiculoSeccion(
-                vehiculoId: vehiculo.id,
-                patenteVehiculo: vehiculo.patente,
-                documentos: documentos,
-                mostrarTitulo: false,
-                mostrarVehiculo: false,
-                mostrarBotonAgregar: true,
-              ),
-
-              const SizedBox(height: 28),
-
-              // --------------------------------------------------
-              // EDITAR VEHÍCULO
-              // --------------------------------------------------
-
-              SizedBox(
-                height: 50,
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          RegistrarEditarVehiculoScreen(vehiculo: vehiculo),
-                    ),
-                  ),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Editar vehículo'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primario,
-                    side: BorderSide(
-                      color: AppColors.primario.withValues(alpha: 0.6),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadios.control),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Editar vehículo'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primario,
+                      side: BorderSide(
+                        color: AppColors.primario.withValues(alpha: 0.6),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadios.control),
+                      ),
                     ),
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // --------------------------------------------------
-              // ELIMINAR VEHÍCULO
-              // --------------------------------------------------
-
-              SizedBox(
-                height: 50,
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      _confirmarEliminar(context, nombrePrincipal),
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Eliminar vehículo'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: BorderSide(
-                      color: Colors.redAccent.withOpacity(0.6),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppRadios.control),
+  
+                const SizedBox(height: 12),
+  
+                // --------------------------------------------------
+                // ELIMINAR VEHÍCULO
+                // --------------------------------------------------
+  
+                SizedBox(
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        _confirmarEliminar(context, nombrePrincipal),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Eliminar vehículo'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: BorderSide(
+                        color: Colors.redAccent.withOpacity(0.6),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadios.control),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),

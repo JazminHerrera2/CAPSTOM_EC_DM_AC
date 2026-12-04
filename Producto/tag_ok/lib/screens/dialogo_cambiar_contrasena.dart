@@ -1,5 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:tag_ok/theme/app_colors.dart';
+import 'package:tag_ok/theme/app_estilos.dart';
 
 /// Diálogo "Cambiar contraseña": pide la actual (Firebase exige volver a
 /// autenticar para una operación sensible), la nueva y su confirmación.
@@ -7,6 +9,9 @@ import 'package:flutter/material.dart';
 /// Es un widget propio (y no un `StatefulBuilder` dentro de un método) para que
 /// los controladores de texto se creen y se liberen con el propio diálogo: así
 /// no se destruyen mientras el diálogo todavía se está cerrando en pantalla.
+///
+/// Los colores salen de [AppColors], igual que en "Editar Perfil", para que el
+/// diálogo se vea bien en modo claro y oscuro.
 class DialogoCambiarContrasena extends StatefulWidget {
   final User user;
   final String email;
@@ -23,11 +28,6 @@ class DialogoCambiarContrasena extends StatefulWidget {
 }
 
 class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
-  static const Color _primary = Color(0xFF1E3A8A);
-  static const Color _surface = Color(0xFFFFFFFF);
-  static const Color _textMuted = Color(0xFF64748B);
-  static const Color _textMain = Color(0xFF0F172A);
-
   final _actualCtrl = TextEditingController();
   final _nuevaCtrl = TextEditingController();
   final _confirmarCtrl = TextEditingController();
@@ -47,19 +47,21 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
   InputDecoration _campo(String etiqueta, {bool? visible, VoidCallback? alternar}) {
     return InputDecoration(
       labelText: etiqueta,
-      labelStyle: const TextStyle(color: _textMuted),
+      labelStyle: TextStyle(color: AppColors.textoSecundario),
       enabledBorder: UnderlineInputBorder(
-        borderSide: BorderSide(color: _textMuted.withValues(alpha: 0.5)),
+        borderSide: BorderSide(
+          color: AppColors.textoSecundario.withValues(alpha: 0.5),
+        ),
       ),
-      focusedBorder: const UnderlineInputBorder(
-        borderSide: BorderSide(color: _primary),
+      focusedBorder: UnderlineInputBorder(
+        borderSide: BorderSide(color: AppColors.primario),
       ),
       suffixIcon: alternar == null
           ? null
           : IconButton(
               icon: Icon(
                 visible == true ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                color: _textMuted,
+                color: AppColors.textoSecundario,
                 size: 20,
               ),
               onPressed: alternar,
@@ -101,9 +103,9 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
       if (!mounted) return;
       navigator.pop();
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Contraseña actualizada correctamente.'),
-          backgroundColor: Color(0xFF10B981),
+        SnackBar(
+          content: const Text('Contraseña actualizada correctamente.'),
+          backgroundColor: AppColors.exito,
         ),
       );
     } on FirebaseAuthException catch (e) {
@@ -138,11 +140,13 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: _surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text(
+      backgroundColor: AppColors.superficie,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadios.tarjeta),
+      ),
+      title: Text(
         'Cambiar contraseña',
-        style: TextStyle(color: _textMain, fontWeight: FontWeight.bold),
+        style: TextStyle(color: AppColors.texto, fontWeight: FontWeight.bold),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -152,7 +156,7 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
               controller: _actualCtrl,
               obscureText: !_verActual,
               enabled: !_guardando,
-              style: const TextStyle(color: _textMain),
+              style: TextStyle(color: AppColors.texto),
               decoration: _campo(
                 'Contraseña actual',
                 visible: _verActual,
@@ -164,7 +168,7 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
               controller: _nuevaCtrl,
               obscureText: !_verNueva,
               enabled: !_guardando,
-              style: const TextStyle(color: _textMain),
+              style: TextStyle(color: AppColors.texto),
               decoration: _campo(
                 'Nueva contraseña',
                 visible: _verNueva,
@@ -176,7 +180,7 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
               controller: _confirmarCtrl,
               obscureText: !_verNueva,
               enabled: !_guardando,
-              style: const TextStyle(color: _textMain),
+              style: TextStyle(color: AppColors.texto),
               decoration: _campo('Confirmar nueva contraseña'),
             ),
             if (_error != null) ...[
@@ -185,7 +189,7 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   _error!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                  style: TextStyle(color: AppColors.error, fontSize: 13),
                 ),
               ),
             ],
@@ -195,21 +199,32 @@ class _DialogoCambiarContrasenaState extends State<DialogoCambiarContrasena> {
       actions: [
         TextButton(
           onPressed: _guardando ? null : () => Navigator.pop(context),
-          child: const Text('Cancelar', style: TextStyle(color: _textMuted)),
+          child: Text(
+            'Cancelar',
+            style: TextStyle(color: AppColors.textoSecundario),
+          ),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: _primary,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            backgroundColor: AppColors.primario,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadios.control),
+            ),
           ),
           onPressed: _guardando ? null : _guardar,
           child: _guardando
-              ? const SizedBox(
+              ? SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.sobrePrimario,
+                  ),
                 )
-              : const Text('Guardar', style: TextStyle(color: Colors.white)),
+              : Text(
+                  'Guardar',
+                  style: TextStyle(color: AppColors.sobrePrimario),
+                ),
         ),
       ],
     );
