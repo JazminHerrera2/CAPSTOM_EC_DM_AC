@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import 'package:excel/excel.dart' hide Border, TextSpan;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -38,6 +39,15 @@ class _AuditScreenState extends State<AuditScreen> {
   int _activeSubTab = 0;
   bool _isExtracting = false;
   bool _useAI = true;
+
+  // Auditoría de boletas en dos pasos: 1) subir la boleta (archivo o foto);
+  // 2) elegir el período y el vehículo, y comparar.
+  int _pasoBoleta = 1;
+  String? _boletaNombre;
+  Uint8List? _boletaBytes;
+  bool _boletaEsImagen = false;
+  DateTime? _boletaDesde;
+  DateTime? _boletaHasta;
 
   // Variables de Filtro (Subpestaña 1)
   // Vehículo elegido en el filtro de patentes. Siempre hay uno elegido (no
@@ -677,25 +687,43 @@ class _AuditScreenState extends State<AuditScreen> {
 
   /// Envía [prompt] a OpenAI (cascada de modelos y reintentos incluidos) y
   /// devuelve el texto JSON de la respuesta.
-  Future<String> _generateContentWithFallback(String prompt) {
+  Future<String> _generateContentWithFallback(
+    String prompt, {
+    EvidenciaArchivo? adjunto,
+  }) {
     return _ia.generarJsonConFallback(
-      partes: [EvidenciaTexto(prompt)],
+      partes: [EvidenciaTexto(prompt), ?adjunto],
       nombreEsquema: 'auditoria',
     );
   }
 
+  /// Extrae los cobros de la boleta con IA. Recibe el texto del archivo o,
+  /// si la boleta es una fotografía, la imagen en [imagen] (y [rawText] vacío).
   Future<Map<String, dynamic>> _extractDataWithAi(
     String rawText,
-    String fileName,
-  ) async {
+    String fileName, {
+    EvidenciaArchivo? imagen,
+  }) async {
     final limitedText = rawText.length > 60000
         ? rawText.substring(0, 60000)
         : rawText;
 
+    final origen = imagen != null
+        ? 'A continuación te proporcionaré una fotografía del documento ("$fileName"). Lee todo el texto visible en la imagen.'
+        : 'A continuación te proporcionaré el texto extraído de un archivo llamado "$fileName".';
+    final textoDelArchivo = imagen != null
+        ? ''
+        : '''
+Texto del archivo:
+"""
+$limitedText
+"""
+''';
+
     final prompt =
         '''
 Eres un asistente experto en analizar comprobantes de pago de TAG, boletas y facturas de autopistas de Chile (ej: Unired, Servipag, Autopista Central, Vespucio Sur, Vespucio Norte, Costanera Norte, etc.).
-A continuación te proporcionaré el texto extraído de un archivo llamado "$fileName".
+$origen
 
 Tu tarea es analizar el documento y extraer:
 1. La concesionaria principal o emisor (ej: Unired, Autopista Central, Vespucio Sur, etc.). Si no estás seguro, usa "Autopista Desconocida".
@@ -704,11 +732,7 @@ Tu tarea es analizar el documento y extraer:
    - Si el archivo contiene el detalle de tránsitos por pórticos individuales, extrae cada tránsito (pórtico, fecha en formato "YYYY-MM-DD", hora "HH:MM:SS" o "00:00:00", y costo numérico).
    - Si el archivo es un comprobante de pago o resumen de cuenta pagada por autopista (como Unired, Servipag, Sencillito o factura global), genera una entrada en "crossings" por cada empresa/autopista pagada (usa el nombre de la autopista como "portico", la fecha del comprobante en formato "YYYY-MM-DD" como "date", "00:00:00" como "time", y el monto numérico entero o decimal sin puntos de miles ni símbolos de peso como "cost").
 
-Texto del archivo:
-"""
-$limitedText
-"""
-
+$textoDelArchivo
 Debes devolver EXCLUSIVAMENTE un objeto JSON válido con esta estructura estricta:
 {
   "concessionaire": "Nombre del Emisor o Autopista",
@@ -724,7 +748,10 @@ Debes devolver EXCLUSIVAMENTE un objeto JSON válido con esta estructura estrict
 }
 ''';
 
-    final responseText = (await _generateContentWithFallback(prompt)).trim();
+    final responseText = (await _generateContentWithFallback(
+      prompt,
+      adjunto: imagen,
+    )).trim();
 
     try {
       final parsed = _cleanAndDecodeJson(responseText);
@@ -952,24 +979,125 @@ Instrucciones para redactar el "aiReport":
         });
   }
 
-  Future<void> _pickAndAuditInvoice() async {
+  // --- PASO 1: SUBIR LA BOLETA ---
+
+  /// Pregunta si la boleta viene de un archivo o de una foto nueva.
+  Future<void> _elegirOrigenBoleta() async {
+    final origen = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.superficie,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadios.tarjeta),
+        ),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(Icons.upload_file, color: AppColors.primario),
+                title: Text(
+                  'Elegir archivo',
+                  style: TextStyle(color: AppColors.texto),
+                ),
+                subtitle: Text(
+                  'PDF, CSV, XLSX o imagen',
+                  style: TextStyle(color: AppColors.textoSecundario),
+                ),
+                onTap: () => Navigator.pop(context, 'archivo'),
+              ),
+              ListTile(
+                leading: Icon(Icons.photo_camera_outlined, color: AppColors.primario),
+                title: Text(
+                  'Tomar fotografía',
+                  style: TextStyle(color: AppColors.texto),
+                ),
+                onTap: () => Navigator.pop(context, 'camara'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (origen == 'archivo') await _elegirArchivoBoleta();
+    if (origen == 'camara') await _tomarFotoBoleta();
+  }
+
+  Future<void> _elegirArchivoBoleta() async {
+    final FilePickerResult? result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'csv', 'xlsx', 'jpg', 'jpeg', 'png'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final file = result.files.first;
+    if (file.bytes == null) {
+      _mostrarError('No se pudieron leer los bytes del archivo seleccionado.');
+      return;
+    }
+    final nombre = file.name.toLowerCase();
+    _irAlPaso2(
+      nombre: file.name,
+      bytes: file.bytes!,
+      esImagen: nombre.endsWith('.jpg') ||
+          nombre.endsWith('.jpeg') ||
+          nombre.endsWith('.png'),
+    );
+  }
+
+  Future<void> _tomarFotoBoleta() async {
+    final foto = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (foto == null) return;
+    _irAlPaso2(
+      nombre: foto.name,
+      bytes: await foto.readAsBytes(),
+      esImagen: true,
+    );
+  }
+
+  void _irAlPaso2({
+    required String nombre,
+    required Uint8List bytes,
+    required bool esImagen,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      _boletaNombre = nombre;
+      _boletaBytes = bytes;
+      _boletaEsImagen = esImagen;
+      _pasoBoleta = 2;
+    });
+  }
+
+  void _volverAlPaso1() {
+    setState(() {
+      _pasoBoleta = 1;
+      _boletaNombre = null;
+      _boletaBytes = null;
+      _boletaEsImagen = false;
+      _boletaDesde = null;
+      _boletaHasta = null;
+    });
+  }
+
+  // --- PASO 2: COMPARAR LA BOLETA CON EL PERÍODO Y VEHÍCULO ELEGIDOS ---
+
+  Future<void> _compararBoleta() async {
+    final fileBytes = _boletaBytes;
+    final fileName = _boletaNombre;
+    final desde = _boletaDesde;
+    final hasta = _boletaHasta;
+    final patenteElegida = _selectedPatente;
+    if (fileBytes == null || fileName == null || desde == null || hasta == null) {
+      return;
+    }
     try {
-      final FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'csv', 'xlsx'],
-        withData: true,
-      );
-
-      if (result == null || result.files.isEmpty) return;
-
-      final file = result.files.first;
-      final fileBytes = file.bytes;
-      if (fileBytes == null) {
-        throw Exception(
-          'No se pudieron leer los bytes del archivo seleccionado.',
-        );
-      }
-
       setState(() => _isExtracting = true);
 
       String concessionaire = 'Autopista Central';
@@ -977,11 +1105,14 @@ Instrucciones para redactar el "aiReport":
       String patent = 'JHGK50';
       List<Map<String, dynamic>> extractedCrossings = [];
 
-      final fileNameLower = file.name.toLowerCase();
+      final fileNameLower = fileName.toLowerCase();
 
       // 1. EXTRACCIÓN Y LECTURA
       try {
-        if (fileNameLower.endsWith('.csv')) {
+        if (_boletaEsImagen) {
+          // Una foto no se puede leer localmente: la lee la IA (abajo).
+          throw Exception('La boleta es una imagen.');
+        } else if (fileNameLower.endsWith('.csv')) {
           concessionaire = 'Autopista Central';
           final csvText = utf8.decode(fileBytes);
           final lines = const LineSplitter().convert(csvText);
@@ -1237,7 +1368,7 @@ Instrucciones para redactar el "aiReport":
           // ==========================================
           // FALLBACK A IA (EXTRACCIÓN INTELIGENTE)
           // ==========================================
-          if (mounted) {
+          if (mounted && !_boletaEsImagen) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
@@ -1250,7 +1381,14 @@ Instrucciones para redactar el "aiReport":
           }
 
           String rawText = '';
-          if (fileNameLower.endsWith('.pdf')) {
+          EvidenciaArchivo? imagen;
+          if (_boletaEsImagen) {
+            imagen = EvidenciaArchivo(
+              fileNameLower.endsWith('.png') ? 'image/png' : 'image/jpeg',
+              fileBytes,
+              nombre: fileName,
+            );
+          } else if (fileNameLower.endsWith('.pdf')) {
             final PdfDocument document = PdfDocument(inputBytes: fileBytes);
             rawText = PdfTextExtractor(document).extractText();
             document.dispose();
@@ -1268,10 +1406,14 @@ Instrucciones para redactar el "aiReport":
             rawText = utf8.decode(fileBytes, allowMalformed: true);
           }
 
-          if (rawText.isEmpty)
+          if (rawText.isEmpty && imagen == null)
             throw Exception('No se pudo leer el contenido del archivo.');
 
-          final aiExtracted = await _extractDataWithAi(rawText, file.name);
+          final aiExtracted = await _extractDataWithAi(
+            rawText,
+            fileName,
+            imagen: imagen,
+          );
           extractedCrossings = (aiExtracted['crossings'] as List)
               .map((e) => _normalizeCrossing(Map<String, dynamic>.from(e)))
               .toList();
@@ -1286,7 +1428,24 @@ Instrucciones para redactar el "aiReport":
         }
       }
 
-      // 1.5. AUDITAR DE MANERA REAL CON HISTORIAL GPS EXISTENTE
+      // 1.5. SOLO LOS COBROS DEL PERÍODO ELEGIDO (fechas "YYYY-MM-DD")
+      final formatoDia = DateFormat('yyyy-MM-dd');
+      final desdeStr = formatoDia.format(desde);
+      final hastaStr = formatoDia.format(hasta);
+      extractedCrossings = extractedCrossings.where((c) {
+        final d = c['date'] as String;
+        return d.compareTo(desdeStr) >= 0 && d.compareTo(hastaStr) <= 0;
+      }).toList();
+      if (extractedCrossings.isEmpty) {
+        final f = DateFormat('dd/MM/yyyy');
+        throw Exception(
+          'La boleta no tiene cobros entre el ${f.format(desde)} y el '
+          '${f.format(hasta)}. Revisa el período elegido.',
+        );
+      }
+
+      // La auditoría queda a nombre del vehículo elegido.
+      if (patenteElegida != null) patent = patenteElegida;
 
       // 2. CONCILIACIÓN CON GPS EN FIRESTORE
       final userId = FirebaseAuth.instance.currentUser?.uid ?? 'anonymous';
@@ -1298,8 +1457,14 @@ Instrucciones para redactar el "aiReport":
           .collection('trips')
           .get();
 
+      // Solo los viajes del vehículo elegido.
       final List<TripHistory> trips = tripsSnapshot.docs
           .map((doc) => TripHistory.fromFirestore(doc))
+          .where(
+            (t) =>
+                patenteElegida == null ||
+                viajeEsDeVehiculo(t.vehicleName, patenteElegida),
+          )
           .toList();
 
       if (_useAI) {
@@ -1413,6 +1578,8 @@ Instrucciones para redactar el "aiReport":
             });
       }
 
+      // Listo: se vuelve al paso 1, donde aparece en el historial.
+      _volverAlPaso1();
       setState(() {
         _isExtracting = false;
         _activeSubTab = 1; // Ir a la subpestaña de auditorías automáticamente
@@ -1432,6 +1599,11 @@ Instrucciones para redactar el "aiReport":
       }
     } catch (e) {
       setState(() => _isExtracting = false);
+      _mostrarError(e.toString().replaceAll('Exception:', ''));
+    }
+  }
+
+  void _mostrarError(String mensaje) {
       if (mounted) {
         showDialog(
           context: context,
@@ -1451,7 +1623,7 @@ Instrucciones para redactar el "aiReport":
               ],
             ),
             content: Text(
-              e.toString().replaceAll('Exception:', ''),
+              mensaje,
               style: TextStyle(color: AppColors.textoSecundario),
             ),
             actions: [
@@ -1469,7 +1641,6 @@ Instrucciones para redactar el "aiReport":
           ),
         );
       }
-    }
   }
 
   Future<void> _exportInvoiceToExcel(Map<String, dynamic> invoice) async {
@@ -2035,6 +2206,26 @@ Instrucciones para redactar el "aiReport":
       ))]);
     }
 
+    // Paso 2: período y vehículo a comparar (sin historial debajo).
+    if (_pasoBoleta == 2) {
+      return ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          _encabezadoDePagina(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _tituloPaso('Paso 2', alVolver: _volverAlPaso1),
+                _buildPaso2Card(),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _getAuditedInvoices(),
       builder: (context, snapshot) {
@@ -2051,9 +2242,8 @@ Instrucciones para redactar el "aiReport":
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-            // Selector de vehículo y, debajo, la tarjeta de carga
-            _buildSelectorVehiculo(conMargen: false),
-            const SizedBox(height: 8),
+            // Paso 1: subir la boleta
+            _tituloPaso('Paso 1'),
             _buildUploadCard(),
             const SizedBox(height: 24),
             Text(
@@ -2089,61 +2279,290 @@ Instrucciones para redactar el "aiReport":
     );
   }
 
-  Widget _buildUploadCard() {
-    final activeColor = _useAI ? AppColors.primario : AppColors.primario;
-    return GestureDetector(
-      onTap: _pickAndAuditInvoice,
-      child: Container(
-        height: 130,
-        decoration: BoxDecoration(
-          color: AppColors.superficie.withValues(alpha: 0.4),
-          borderRadius: BorderRadius.circular(AppRadios.tarjeta),
-          border: Border.all(
-            color: _useAI
-                ? AppColors.primario.withValues(alpha: 0.4)
-                : Colors.transparent,
+  /// Título de cada paso ("Paso 1", "Paso 2"). Con [alVolver] lleva una
+  /// flecha para regresar al paso anterior.
+  Widget _tituloPaso(String titulo, {VoidCallback? alVolver}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
+      child: Row(
+        children: [
+          if (alVolver != null) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(AppRadios.icono),
+              onTap: alVolver,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(
+                  Icons.arrow_back_ios_new,
+                  size: 18,
+                  color: AppColors.texto,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            titulo,
+            style: TextStyle(
+              color: AppColors.texto,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
+        ],
+      ),
+    );
+  }
+
+  /// Tarjeta de los dos pasos: el ícono de IA arriba y, debajo, [contenido].
+  Widget _tarjetaPaso(List<Widget> contenido) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      decoration: BoxDecoration(
+        color: AppColors.superficie,
+        borderRadius: BorderRadius.circular(AppRadios.tarjeta),
+        border: Border.all(color: AppColors.borde),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: activeColor.withValues(alpha: 0.15),
+                color: AppColors.primario,
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                _useAI ? Icons.auto_awesome : Icons.cloud_upload_outlined,
-                color: activeColor,
-                size: 28,
+                Icons.hub_outlined,
+                color: AppColors.sobrePrimario,
+                size: 30,
               ),
             ),
-            const SizedBox(height: 10),
-            Text(
-              _useAI ? 'Auditar Cuenta con IA' : 'Subir Cuenta de Autopista',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppColors.texto,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                _useAI
-                    ? 'Análisis inteligente, semántico y detección de fraude por OpenAI'
-                    : 'Soporta formato oficial mensual (PDF / CSV / XLSX)',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textoSecundario, fontSize: 10),
-              ),
-            ),
-          ],
+          ),
+          const SizedBox(height: 16),
+          ...contenido,
+        ],
+      ),
+    );
+  }
+
+  Widget _botonPaso(
+    String texto, {
+    required VoidCallback? alPresionar,
+    required Color color,
+    required Color colorTexto,
+  }) {
+    return Center(
+      child: FilledButton(
+        onPressed: alPresionar,
+        style: FilledButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: colorTexto,
+          disabledBackgroundColor: AppColors.barraInactiva,
+          disabledForegroundColor: AppColors.deshabilitado,
+          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadios.control),
+          ),
+        ),
+        child: Text(
+          texto,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
     );
+  }
+
+  /// Paso 1: subir la boleta (archivo o fotografía).
+  Widget _buildUploadCard() {
+    return _tarjetaPaso([
+      Text(
+        'Compara tu boleta con inteligencia artificial',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: AppColors.texto,
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'Selecciona un archivo de tu dispositivo, o toma una fotografía del '
+        'documento que quieres comparar',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: AppColors.textoSecundario, fontSize: 12),
+      ),
+      const SizedBox(height: 20),
+      _botonPaso(
+        'Subir archivo',
+        alPresionar: _elegirOrigenBoleta,
+        color: AppColors.primario,
+        colorTexto: AppColors.sobrePrimario,
+      ),
+    ]);
+  }
+
+  /// Paso 2: período (desde / hasta) y vehículo con que se compara la boleta.
+  Widget _buildPaso2Card() {
+    final listo = _boletaDesde != null && _boletaHasta != null;
+    return _tarjetaPaso([
+      Text(
+        'Selecciona el período y vehículo a comparar',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: AppColors.texto,
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 8),
+      // La boleta que se subió en el paso 1.
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            _boletaEsImagen ? Icons.image_outlined : Icons.description_outlined,
+            size: 14,
+            color: AppColors.textoSecundario,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              _boletaNombre ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.textoSecundario, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      Row(
+        children: [
+          Expanded(
+            child: _campoFecha(
+              'Desde',
+              _boletaDesde,
+              () => _elegirFechaBoleta(desde: true),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _campoFecha(
+              'Hasta',
+              _boletaHasta,
+              () => _elegirFechaBoleta(desde: false),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      Text(
+        'Selecciona vehículo',
+        style: TextStyle(
+          color: AppColors.texto,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 4),
+      _buildSelectorVehiculo(conMargen: false, conIcono: true),
+      const SizedBox(height: 20),
+      _botonPaso(
+        'Comparar boleta',
+        alPresionar: listo ? _compararBoleta : null,
+        color: AppColors.exito,
+        colorTexto: AppColors.fondo,
+      ),
+      if (!listo) ...[
+        const SizedBox(height: 8),
+        Text(
+          'Elige las dos fechas para comparar.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textoSecundario, fontSize: 11),
+        ),
+      ],
+    ]);
+  }
+
+  Widget _campoFecha(String etiqueta, DateTime? fecha, VoidCallback alTocar) {
+    final elegida = fecha != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          etiqueta,
+          style: TextStyle(color: AppColors.textoSecundario, fontSize: 12),
+        ),
+        const SizedBox(height: 6),
+        InkWell(
+          borderRadius: BorderRadius.circular(AppRadios.control),
+          onTap: alTocar,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            decoration: BoxDecoration(
+              color: AppColors.fondo,
+              borderRadius: BorderRadius.circular(AppRadios.control),
+              border: Border.all(
+                color: elegida ? AppColors.primario : AppColors.borde,
+                width: elegida ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.calendar_today_outlined,
+                  size: 16,
+                  color: AppColors.textoSecundario,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    elegida
+                        ? DateFormat('dd/MM/yyyy').format(fecha)
+                        : 'dd/mm/aaaa',
+                    style: TextStyle(
+                      color: elegida ? AppColors.texto : AppColors.deshabilitado,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Elige "Desde" o "Hasta". "Hasta" no puede ser anterior a "Desde": si
+  /// queda así, se borra la otra fecha para elegirla de nuevo.
+  Future<void> _elegirFechaBoleta({required bool desde}) async {
+    final hoy = DateTime.now();
+    final primera = desde ? DateTime(2020) : (_boletaDesde ?? DateTime(2020));
+    var inicial = (desde ? _boletaDesde : _boletaHasta) ?? hoy;
+    if (inicial.isBefore(primera)) inicial = primera;
+    if (inicial.isAfter(hoy)) inicial = hoy;
+
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: inicial,
+      firstDate: primera,
+      lastDate: hoy,
+      helpText: desde ? 'Desde' : 'Hasta',
+    );
+    if (elegida == null || !mounted) return;
+    setState(() {
+      if (desde) {
+        _boletaDesde = elegida;
+        if (_boletaHasta != null && _boletaHasta!.isBefore(elegida)) {
+          _boletaHasta = null;
+        }
+      } else {
+        _boletaHasta = elegida;
+      }
+    });
   }
 
   Widget _buildEmptyAuditsState() {
@@ -2599,7 +3018,7 @@ Instrucciones para redactar el "aiReport":
   /// Estacionamientos: un botón por vehículo (el principal primero) y siempre
   /// uno elegido. Sin vehículos registrados no se muestra y Auditoría queda
   /// como antes. [conMargen] es falso si el contenedor ya tiene su margen.
-  Widget _buildSelectorVehiculo({bool conMargen = true}) {
+  Widget _buildSelectorVehiculo({bool conMargen = true, bool conIcono = false}) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return const SizedBox.shrink();
     return StreamBuilder<List<VehiculoModel>>(
@@ -2639,6 +3058,7 @@ Instrucciones para redactar el "aiReport":
             return AuditoriaSelectorVehiculo(
               vehiculos: vehiculos,
               patenteElegida: elegida,
+              conIcono: conIcono,
               padding: conMargen
                   ? const EdgeInsets.fromLTRB(16, 4, 16, 8)
                   : const EdgeInsets.fromLTRB(0, 4, 0, 8),

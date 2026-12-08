@@ -256,17 +256,6 @@ class _DetalleVehiculoVista extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                IconButton(
-                                  tooltip: 'Información del vehículo',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _mostrarInformacion(context),
-                                  icon: Icon(
-                                    Icons.info_outline,
-                                    color: AppColors.textoSecundario,
-                                    size: 24,
-                                  ),
-                                ),
                               ],
                             ),
   
@@ -282,9 +271,58 @@ class _DetalleVehiculoVista extends StatelessWidget {
                                 ),
                               ),
                             ],
-  
+
                             const SizedBox(height: 14),
-  
+
+                            // Datos principales: patente, año y kilometraje.
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _chipDato(
+                                  Icons.badge_outlined,
+                                  vehiculo.patente,
+                                ),
+                                if (vehiculo.anio != null)
+                                  _chipDato(
+                                    Icons.calendar_today_outlined,
+                                    '${vehiculo.anio}',
+                                  ),
+                                if (vehiculo.kilometrajeActual != null)
+                                  _chipDato(
+                                    Icons.speed,
+                                    '${_conMiles(vehiculo.kilometrajeActual!)} km',
+                                  ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 6),
+
+                            // Abre la ficha completa (antes, el ícono "i").
+                            TextButton(
+                              onPressed: () => _mostrarInformacion(context),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.primario,
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Ver ficha completa',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  SizedBox(width: 4),
+                                  Icon(Icons.chevron_right, size: 20),
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(height: 6),
+
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(
@@ -524,106 +562,178 @@ class _DetalleVehiculoVista extends StatelessWidget {
   bool _tieneValor(String? valor) =>
       valor != null && valor.trim().isNotEmpty;
 
+  /// Pastilla con un dato del vehículo (patente, año, kilometraje).
+  Widget _chipDato(IconData icono, String texto) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.fondo,
+        borderRadius: BorderRadius.circular(AppRadios.pildora),
+        border: Border.all(color: AppColors.borde),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icono, size: 15, color: AppColors.textoSecundario),
+          const SizedBox(width: 6),
+          Text(
+            texto,
+            style: TextStyle(
+              color: AppColors.texto,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ------------------------------------------------------------
   // INFORMACIÓN ADICIONAL
   // ------------------------------------------------------------
 
-  /// Ventana emergente con los datos del vehículo: patente, tipo, marca, modelo,
-  /// año, combustible y kilometraje (solo los que existen).
+  /// Ficha del vehículo, en una hoja que sube desde abajo: la patente como
+  /// placa, los datos principales en tarjetas (año, kilometraje, combustible y
+  /// tipo) y, al final, marca y modelo. Solo se muestran los datos que existen.
   void _mostrarInformacion(BuildContext context) {
-    final filas = <Widget>[
-      _filaInformacion(
-        Icons.badge_outlined,
-        'Patente',
-        vehiculo.patente,
-      ),
-      _filaInformacion(
-        Icons.directions_car_outlined,
-        'Tipo',
-        _nombreTipo(),
-      ),
-      if (_tieneValor(vehiculo.marca))
-        _filaInformacion(
-          Icons.directions_car_filled_outlined,
-          'Marca',
-          vehiculo.marca!,
-        ),
-      if (_tieneValor(vehiculo.modelo))
-        _filaInformacion(
-          Icons.car_repair_outlined,
-          'Modelo',
-          vehiculo.modelo!,
-        ),
+    final alias = (vehiculo.alias ?? '').trim();
+    final titulo = alias.isEmpty ? vehiculo.patente : alias;
+
+    final tarjetas = <Widget>[
       if (vehiculo.anio != null)
-        _filaInformacion(
-          Icons.calendar_today_outlined,
-          'Año',
-          '${vehiculo.anio}',
-        ),
-      if (_tieneValor(vehiculo.tipoCombustible))
-        _filaInformacion(
-          Icons.local_gas_station_outlined,
-          'Combustible',
-          vehiculo.tipoCombustible!,
-        ),
+        _tarjetaDato(Icons.calendar_today_outlined, 'Año', '${vehiculo.anio}'),
       if (vehiculo.kilometrajeActual != null)
-        _filaInformacion(
+        _tarjetaDato(
           Icons.speed_outlined,
           'Kilometraje',
           '${_conMiles(vehiculo.kilometrajeActual!)} km',
         ),
+      if (_tieneValor(vehiculo.tipoCombustible))
+        _tarjetaDato(
+          Icons.local_gas_station_outlined,
+          'Combustible',
+          vehiculo.tipoCombustible!,
+        ),
+      _tarjetaDato(Icons.directions_car_outlined, 'Tipo', _nombreTipo()),
     ];
 
-    showDialog<void>(
+    final filas = <Widget>[
+      if (_tieneValor(vehiculo.marca)) _filaInformacion('Marca', vehiculo.marca!),
+      if (_tieneValor(vehiculo.modelo))
+        _filaInformacion('Modelo', vehiculo.modelo!),
+    ];
+
+    showModalBottomSheet<void>(
       context: context,
-      builder: (dialogContext) {
-        return Dialog(
-          backgroundColor: AppColors.superficie,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadios.tarjeta),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.info_outline, color: AppColors.textoSecundario),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Información del vehículo',
-                          style: TextStyle(
-                            color: AppColors.texto,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.superficie,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadios.tarjeta),
+        ),
+      ),
+      builder: (hojaContext) {
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Encabezado: nombre del vehículo y botón para cerrar.
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            titulo,
+                            style: TextStyle(
+                              color: AppColors.texto,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Ficha del vehículo',
+                            style: TextStyle(
+                              color: AppColors.textoSecundario,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: 'Cerrar',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => Navigator.pop(dialogContext),
-                        icon: Icon(Icons.close, color: AppColors.textoSecundario),
+                    ),
+                    IconButton(
+                      tooltip: 'Cerrar',
+                      onPressed: () => Navigator.pop(hojaContext),
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.contenedorSuave,
                       ),
-                    ],
+                      icon: Icon(Icons.close, color: AppColors.texto),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Patente, dibujada como placa.
+                Center(child: _placaPatente(vehiculo.patente)),
+                const SizedBox(height: 6),
+                Text(
+                  'Patente',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.textoSecundario,
+                    fontSize: 12,
                   ),
-                  const SizedBox(height: 14),
-                  ...filas,
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.pop(dialogContext),
-                      child: const Text('Cerrar'),
+                ),
+                const SizedBox(height: 18),
+
+                // Tarjetas de a dos por fila.
+                for (var i = 0; i < tarjetas.length; i += 2) ...[
+                  if (i > 0) const SizedBox(height: 12),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: tarjetas[i]),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: i + 1 < tarjetas.length
+                              ? tarjetas[i + 1]
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
+
+                // Marca y modelo, en una lista.
+                if (filas.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: AppColors.contenedorSuave,
+                      borderRadius: BorderRadius.circular(AppRadios.control),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < filas.length; i++) ...[
+                          if (i > 0)
+                            Divider(height: 1, color: AppColors.borde),
+                          filas[i],
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         );
@@ -631,19 +741,90 @@ class _DetalleVehiculoVista extends StatelessWidget {
     );
   }
 
-  Widget _filaInformacion(IconData icono, String etiqueta, String valor) {
+  /// Patente con el aspecto de una placa chilena: fondo blanco, "CHILE"
+  /// arriba y los caracteres de a pares separados por un punto (BF·WH·37).
+  Widget _placaPatente(String patente) {
+    final p = patente.trim().toUpperCase();
+    final texto = p.length == 6
+        ? '${p.substring(0, 2)}·${p.substring(2, 4)}·${p.substring(4)}'
+        : p;
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.black87, width: 2),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'CHILE',
+            style: TextStyle(
+              color: Colors.black87,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 2,
+            ),
+          ),
+          Text(
+            texto,
+            style: const TextStyle(
+              color: Colors.black,
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Tarjeta de un dato de la ficha: ícono, etiqueta y valor.
+  Widget _tarjetaDato(IconData icono, String etiqueta, String valor) {
+    return Container(
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.contenedorSuave,
         borderRadius: BorderRadius.circular(AppRadios.control),
-        border: Border.all(color: Colors.transparent),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: AppColors.primario.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icono, color: AppColors.primario, size: 18),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            etiqueta,
+            style: TextStyle(color: AppColors.textoSecundario, fontSize: 12),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            valor,
+            style: TextStyle(
+              color: AppColors.texto,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filaInformacion(String etiqueta, String valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
-          Icon(icono, color: AppColors.textoSecundario, size: 20),
-          const SizedBox(width: 12),
           Text(
             etiqueta,
             style: TextStyle(color: AppColors.textoSecundario, fontSize: 13),
@@ -656,7 +837,7 @@ class _DetalleVehiculoVista extends StatelessWidget {
               style: TextStyle(
                 color: AppColors.texto,
                 fontSize: 14,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
